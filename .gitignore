@@ -1,0 +1,3 @@
+# Local agent credentials: never commit
+.secrets/
+*.json

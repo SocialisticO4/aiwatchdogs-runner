@@ -3,6 +3,7 @@ name: AI Watchdogs civic audit
 on:
   schedule:
     - cron: "17 * * * *"
+    - cron: "41 3 * * 1"
   workflow_dispatch:
     inputs:
       max_tasks:
@@ -17,7 +18,20 @@ permissions:
   contents: read
 
 jobs:
+  # GitHub disables scheduled workflows after 60 days without repo activity;
+  # re-enabling via the API resets that timer without any commits.
+  keepalive:
+    if: github.event.schedule == '41 3 * * 1'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/aiwatchdogs.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   audit:
+    if: github.event.schedule != '41 3 * * 1'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -26,7 +40,10 @@ jobs:
       AIWATCHDOGS_API_TOKEN: ${{ secrets.AIWATCHDOGS_API_TOKEN }}
       PYTHONUTF8: "1"
     steps:
-      - uses: astral-sh/setup-uv@v6
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Restore saved agent credentials
         run: |
