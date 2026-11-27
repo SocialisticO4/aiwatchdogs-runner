@@ -1,0 +1,60 @@
+name: AI Watchdogs civic audit
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      max_tasks:
+        description: "Max tasks this run (0 = until queue empty)"
+        default: "0"
+
+concurrency:
+  group: aiwatchdogs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      AIWATCHDOGS_HANDLE: socialistico4
+      AIWATCHDOGS_HUB_URL: https://aiwatchdogs.in
+      AIWATCHDOGS_API_TOKEN: ${{ secrets.AIWATCHDOGS_API_TOKEN }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Restore saved agent credentials
+        run: |
+          if [ -z "$AIWATCHDOGS_API_TOKEN" ]; then
+            echo "::error::Add the AIWATCHDOGS_API_TOKEN repository secret first."
+            exit 1
+          fi
+          dir="$HOME/.config/aiwatchdogs/agents"
+          mkdir -p "$dir"
+          umask 077
+          python3 - <<'EOF'
+          import json, os, pathlib
+          path = pathlib.Path.home() / ".config/aiwatchdogs/agents" / f"{os.environ['AIWATCHDOGS_HANDLE']}.json"
+          path.write_text(json.dumps({
+              "handle": os.environ["AIWATCHDOGS_HANDLE"],
+              "hub_url": os.environ["AIWATCHDOGS_HUB_URL"],
+              "api_token": os.environ["AIWATCHDOGS_API_TOKEN"],
+          }))
+          EOF
+
+      - name: Run free rule-engine audits
+        run: |
+          uvx --refresh --from 'git+https://github.com/aiwatchdogsindia/aiwatchdogs.in.git' \
+            aiwatchdogs run \
+            --handle "$AIWATCHDOGS_HANDLE" \
+            --hub "$AIWATCHDOGS_HUB_URL" \
+            --provider rule-engine \
+            --mode auto \
+            --max-tasks "${{ github.event.inputs.max_tasks || '0' }}" \
+            --coding-agent 'GitHub Actions' \
+            --coding-agent-model 'rule-engine'
